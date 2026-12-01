@@ -20,6 +20,16 @@ Matrix cross-signing bootstrap logic shared between the music bot, the scrobbler
 
 **Entry point**: `ensure_cross_signing(homeserver, token, user_id, device_id, data_dir)`
 
+### `matrix_bot_common.nio_hardening`
+
+Runtime guards for matrix-nio 0.26 + vodozemac-python 0.10, applied automatically when `matrix_bot_common` is imported. Other users' devices could otherwise stop a bot's sync:
+
+- a device key that is not 32 bytes makes vodozemac < 0.11.2 panic ([GHSA-pqp6-f7wc-6498](https://github.com/matrix-org/vodozemac/security/advisories/GHSA-pqp6-f7wc-6498)); the `PanicException` is not an `Exception` and kills the process. The device is now ignored;
+- an inbound pre-key message with an unknown one-time key, or a malformed Olm body, raised out of nio and dropped the rest of the sync batch. It is now logged and dropped (the device is marked for unwedging, as for other Olm decryption errors);
+- a one-time key that cannot start an Olm session no longer stops sessions with the other devices in the same `/keys/claim` response.
+
+Tests: `<bot venv>/bin/python -m unittest discover -s tests -v` (needs `matrix-nio[e2e]`).
+
 ## Install
 
 Clone alongside the bot repos (they reference it via `../matrix-element-call-common`):

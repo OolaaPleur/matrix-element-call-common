@@ -10,8 +10,10 @@ A minimal shared Python package (`matrix_bot_common`) extracted from the Matrix 
 
 ```
 matrix_bot_common/
-├── __init__.py          (empty)
-└── cross_signing.py     (Matrix cross-signing bootstrap)
+├── __init__.py          (applies nio_hardening on import)
+├── cross_signing.py     (Matrix cross-signing bootstrap)
+└── nio_hardening.py     (patches nio's Olm, see below)
+tests/test_nio_hardening.py   (unittest, run with a bot's venv; each case shows unpatched nio failing first)
 matrix_bot_common/restore_keys.py      (`python3 -m matrix_bot_common.restore_keys` in a bot dir: write the keys file from secret storage; needs the recovery key; ships in the bots' images)
 pyproject.toml
 ```
@@ -54,3 +56,7 @@ Private keys are written atomically with mode 600 from the start and fsync'ed be
 ## Adding new shared code
 
 Only extract code that is already identical in the bots with a realistic risk of diverging. Do not add abstractions here that don't exist yet in the bots.
+
+## nio_hardening.py
+
+Added 2026-12-01 after an E2EE audit. matrix-nio 0.26.0 + vodozemac-python 0.10.0 let other users' devices stop a bot: a device ed25519 key of 31/33 bytes makes vodozemac panic in `Olm.verify_json` (GHSA-pqp6-f7wc-6498, fixed in vodozemac 0.11.2, no Python release yet), and pyo3's `PanicException` is a `BaseException` that no `except Exception` catches; `SessionCreationException` (inbound pre-key with an unknown one-time key, outbound non-contributory key) and `DecodeException` (malformed Olm body) escape nio and drop the rest of the sync batch, whose `next_batch` is already stored. `apply()` wraps `verify_json`, `_handle_key_claiming` (one device per call), `_create_inbound_session` (creation errors re-raised as `OlmDecryptionException`, so nio's own handler logs and unwedges) and `decrypt_event` (Olm events only). It checks the methods exist and logs a warning instead of patching if nio changed. Drop each guard once fixed upstream: the length check with vodozemac-python ≥ 0.11.2, the rest with a matrix-nio release that catches these errors.
